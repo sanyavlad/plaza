@@ -30,6 +30,7 @@ if getgenv().AutoRejoin ~= false and not getgenv().__AutoRejoinHooked then
         Message = tostring(Message or "")
         if Rejoining or Teleporting or Message == "" then return end
         if Message:find("%[Plaza Plus%]") or Message:find("Same account launched") or Message:find("ClientInitiated") then return end
+        if Message:find("Teleport") then return end
         Rejoining = true
         warn("[Plaza Plus]: Disconnected (" .. Message .. "), rejoining...")
         task.spawn(function()
@@ -1260,16 +1261,14 @@ local LimitCounts = 0
 local ReachedLimits = 0
 task.spawn(function()
     if Settings.Sniper and Settings.Sniper.Active and FileSettings.Sniper then
-        for Name, Data in next, Settings.Sniper.Items do
-            if type(Name) ~= "string" or Name == "SearchTerminal" then continue end
+        local Printed = {}
+        local function PrintSearching(Name)
+            if type(Name) ~= "string" or Name == "SearchTerminal" or Printed[Name] then return end
+            Printed[Name] = true
             warn("[Plaza Plus]: Searching for: "..Name..".")
         end
-        if Settings.Sniper.Items.SearchTerminal then
-            for Name, Data in next, Settings.Sniper.Items.SearchTerminal do
-                if type(Name) ~= "string" then continue end
-                warn("[Plaza Plus]: Searching for: "..Name..".")
-            end
-        end
+        for Name in next, Settings.Sniper.Items do PrintSearching(Name) end
+        for Name in next, Settings.Sniper.Items.SearchTerminal or {} do PrintSearching(Name) end
     end
     while task.wait() and Settings.Sniper and Settings.Sniper.Active and FileSettings.Sniper and Settings.Sniper.Items.SearchTerminal and UI["Switch Servers"] do
         if Settings.Sniper.Items.SearchTerminal then
@@ -1393,53 +1392,6 @@ while task.wait() and Settings.Sniper and Settings.Sniper.Active and FileSetting
     end
     task.wait(1)
 end
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 local LastUIDDs = {}
 if Settings.Seller and Settings.Seller.Active and FileSettings.Seller then
     local function IsBoothAvailable(BoothID)
