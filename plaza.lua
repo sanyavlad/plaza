@@ -21,7 +21,6 @@ if getgenv().AutoRejoin ~= false and not getgenv().__AutoRejoinHooked then
     getgenv().__AutoRejoinHooked = true
     local Rejoining = false
     local Teleporting = false
-    -- Ignore the disconnect caused by our own serverhop teleport
     pcall(function()
         Players.LocalPlayer.OnTeleport:Connect(function(State)
             Teleporting = State ~= Enum.TeleportState.Failed
