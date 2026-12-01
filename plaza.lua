@@ -911,6 +911,39 @@ task.spawn(function()
     end
 end)
 
+local function StripEmpty(Value)
+    if type(Value) ~= "table" then return Value end
+    local Result = {}
+    for Key, Inner in next, Value do
+        Inner = StripEmpty(Inner)
+        if Inner ~= "" and not (type(Inner) == "table" and next(Inner) == nil) then
+            Result[Key] = Inner
+        end
+    end
+    return Result
+end
+local function SendWebhook(Message)
+    if not UI["URL"] then return end
+    for _, Embed in ipairs(Message.embeds or {}) do
+        if Embed.footer and (Embed.footer.text == nil or Embed.footer.text == "") then Embed.footer = nil end
+    end
+    local Ok, Response = pcall(request, {
+        Url = UI["URL"],
+        Method = "POST",
+        Headers = {["Content-Type"] = "application/json"},
+        Body = HttpService:JSONEncode(StripEmpty(Message))
+    })
+    if not Ok then
+        warn("[Plaza Plus]: Webhook request failed: " .. tostring(Response))
+    elseif type(Response) == "table" and Response.StatusCode and (Response.StatusCode < 200 or Response.StatusCode >= 300) then
+        warn("[Plaza Plus]: Webhook rejected (" .. tostring(Response.StatusCode) .. "): " .. tostring(Response.Body))
+    end
+end
+local function ThumbnailUrl(Icon)
+    local Ok, Id = pcall(function() return Library.Functions.ParseAssetId(Icon) end)
+    return Ok and Id and ("https://biggamesapi.io/image/" .. tostring(Id)) or nil
+end
+
 local function GlobalNotification(CurrentInfo, FindInfo, Percent)
     local Color = tonumber("0x"..Rarities[CurrentInfo.Rarity].Color:ToHex())
     local Description = {
@@ -971,20 +1004,15 @@ local function SniperNotification(CurrentInfo, FindInfo, Percent)
                 ["timestamp"] = DateTime.now():ToIsoDate(),
                 ["footer"] = {
                     ["icon_url"] = "https://i.gyazo.com/784ff41bd2b15e0046c8b621fab31990.png",
-                    ["text"] = ""
+                    ["text"] = "Plaza Plus"
                 },
-                ["thumbnail"] = { 
-                    ["url"] = "https://biggamesapi.io/image/"..Library.Functions.ParseAssetId(CurrentInfo.Icon)
+                ["thumbnail"] = {
+                    ["url"] = ThumbnailUrl(CurrentInfo.Icon)
                 },
             },
         },
     }
-    request({
-		Url = UI["URL"],
-		Method = "POST",
-		Headers = {["Content-Type"] = "application/json"}, 
-		Body = HttpService:JSONEncode(Message)
-	})
+    SendWebhook(Message)
 end
 
 local function SellerNotification(CurrentInfo)
@@ -1010,18 +1038,13 @@ local function SellerNotification(CurrentInfo)
                     ["icon_url"] = "",
                     ["text"] = ""
                 },
-                ["thumbnail"] = { 
-                    ["url"] = "https://biggamesapi.io/image/"..Library.Functions.ParseAssetId(CurrentInfo.Icon)
+                ["thumbnail"] = {
+                    ["url"] = ThumbnailUrl(CurrentInfo.Icon)
                 },
             },
         },
     }
-	local thing = request({
-		Url = UI["URL"],
-		Method = "POST",
-		Headers = {["Content-Type"] = "application/json"}, 
-		Body = HttpService:JSONEncode(Message)
-	})
+    SendWebhook(Message)
 end
 
 local TempRAP = {}
