@@ -16,15 +16,13 @@ local LogService = game:GetService("LogService")
 local CoreGui = game:GetService("CoreGui")
 local GuiService = game:GetService("GuiService")
 
---// Auto Rejoin: при любом окне Disconnected/ошибке (277, 279, 266, 529 ...) переподключается.
---// Отключить: getgenv().AutoRejoin = false до запуска скрипта.
+--// Auto Rejoin
 if getgenv().AutoRejoin ~= false and not getgenv().__AutoRejoinHooked then
     getgenv().__AutoRejoinHooked = true
     local Rejoining = false
     local function Rejoin(Message)
         Message = tostring(Message or "")
         if Rejoining or Message == "" then return end
-        -- Не перезаходим после собственных киков скрипта и при входе с этого аккаунта в другом месте
         if Message:find("%[Plaza Plus%]") or Message:find("Same account launched") then return end
         Rejoining = true
         warn("[Plaza Plus]: Disconnected (" .. Message .. "), rejoining...")
