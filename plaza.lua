@@ -16,13 +16,15 @@ local LogService = game:GetService("LogService")
 local CoreGui = game:GetService("CoreGui")
 local GuiService = game:GetService("GuiService")
 
---// Auto Rejoin
+--// Auto Rejoin: при любом окне Disconnected/ошибке (277, 279, 266, 529 ...) переподключается.
+--// Отключить: getgenv().AutoRejoin = false до запуска скрипта.
 if getgenv().AutoRejoin ~= false and not getgenv().__AutoRejoinHooked then
     getgenv().__AutoRejoinHooked = true
     local Rejoining = false
     local function Rejoin(Message)
         Message = tostring(Message or "")
         if Rejoining or Message == "" then return end
+        -- Не перезаходим после собственных киков скрипта и при входе с этого аккаунта в другом месте
         if Message:find("%[Plaza Plus%]") or Message:find("Same account launched") then return end
         Rejoining = true
         warn("[Plaza Plus]: Disconnected (" .. Message .. "), rejoining...")
@@ -497,7 +499,8 @@ local function Serverhop(NotPlaza)
         FileSettings.LastJoinedServers = Servers
         Save()
         
-        TeleportService:TeleportToPlaceInstance(RandomServer.PlaceID, RandomServer.JobID, LocalPlayer)        
+        repeat task.wait() until not getgenv().__PlazaPurchaseBusy
+        TeleportService:TeleportToPlaceInstance(RandomServer.PlaceID, RandomServer.JobID, LocalPlayer)
 		task.wait(1.5)
     end
 end
@@ -936,15 +939,20 @@ local function GlobalNotification(CurrentInfo, FindInfo, Percent)
 end
 
 local function SniperNotification(CurrentInfo, FindInfo, Percent)
-    local Color = tonumber("0x"..Rarities[CurrentInfo.Rarity].Color:ToHex())
+    local RarityInfo = CurrentInfo.Rarity and Rarities[CurrentInfo.Rarity]
+    local Color = RarityInfo and RarityInfo.Color and tonumber("0x"..RarityInfo.Color:ToHex()) or 12035327
+    local RAP = CurrentInfo.RAP
+    local PercentText = Percent and (Percent < 0 and math.abs(Percent).."% above" or Percent.."% off") or "N/A"
+    local InvOk, InvCount = pcall(FindItem, FindInfo, true)
     local Description = {
-        "**<:Box:1239350602413375591> Received:** `"..CurrentInfo.Display..(CurrentInfo.Difficulty and " (1/"..AddSuffix(CurrentInfo.Difficulty)..")" or "").." x"..CurrentInfo.Amount.."`",
-        "**<:Diamond:1235403834969296896> Spent:** `"..AddSuffix(CurrentInfo.Bought*CurrentInfo.Cost)..(CurrentInfo.Amount > 1 and " ("..AddSuffix(CurrentInfo.Cost).." per)`" or "`"),
-        "**<:Money:1295946554338705438> "..("RAP:** `"..AddSuffix(CurrentInfo.RAP).." ("..Percent.."% off)`"),
+        "**<:Box:1239350602413375591> Received:** `"..CurrentInfo.Display..(CurrentInfo.Difficulty and " (1/"..AddSuffix(CurrentInfo.Difficulty)..")" or "").." x"..CurrentInfo.Bought.."`",
+        "**<:Diamond:1235403834969296896> Spent:** `"..AddSuffix(CurrentInfo.Bought*CurrentInfo.Cost)..(CurrentInfo.Bought > 1 and " ("..AddSuffix(CurrentInfo.Cost).." per)`" or "`"),
+        "**<:Money:1295946554338705438> RAP:** `"..(RAP and AddSuffix(RAP) or "N/A").." ("..PercentText..")`",
+        "**👤 Seller:** `"..tostring(CurrentInfo.SellerName or "Unknown").."`",
         "",
-        "**<:Misc:1236020543082463253> Inventory Count:** `"..AddCommas(FindItem(FindInfo, true)).."`",
+        "**<:Misc:1236020543082463253> Inventory Count:** `"..(InvOk and AddCommas(InvCount) or "N/A").."`",
         "**<:Bank:1295944894698754102> Diamonds Left:** `"..AddSuffix(GetDiamonds()).."`",
-        "**<:Profit:1295945416273301576> Profit Made:** `"..AddSuffix((CurrentInfo.Bought*CurrentInfo.RAP) - (CurrentInfo.Bought*CurrentInfo.Cost))..(CurrentInfo.Amount > 1 and " ("..AddSuffix(CurrentInfo.RAP-CurrentInfo.Cost).." per)`" or "`")
+        "**<:Profit:1295945416273301576> Profit Made:** `"..(RAP and (AddSuffix((CurrentInfo.Bought*RAP) - (CurrentInfo.Bought*CurrentInfo.Cost))..(CurrentInfo.Bought > 1 and " ("..AddSuffix(RAP-CurrentInfo.Cost).." per)" or "")) or "N/A").."`"
     }
 
     local Message = {
@@ -1127,14 +1135,26 @@ local function ProcessItem(CurrentInfo, Data, Booth)
             }
         }
 
-        local Success, Thing, Thing2, Thing3 = Library.Network.Invoke("Booths_RequestPurchase", Booth.PlayerID, {[CurrentInfo.UID] = TrueBuyCount}, Thing)
-        if Success then
+        getgenv().__PlazaPurchaseBusy = true
+        local InvokeOk, Success = pcall(Library.Network.Invoke, "Booths_RequestPurchase", Booth.PlayerID, {[CurrentInfo.UID] = TrueBuyCount}, Thing)
+        if InvokeOk and Success then
             CurrentInfo.Bought = TrueBuyCount
-            GlobalNotification(CurrentInfo, FindInfo, Percent)
-            if UI["URL"] then
-                SniperNotification(CurrentInfo, FindInfo, Percent)
+            local SellerPlayer = Players:GetPlayerByUserId(Booth.PlayerID)
+            if SellerPlayer then
+                CurrentInfo.SellerName = SellerPlayer.Name .. (SellerPlayer.DisplayName ~= SellerPlayer.Name and " ("..SellerPlayer.DisplayName..")" or "")
+            else
+                local Ok, Name = pcall(Players.GetNameFromUserIdAsync, Players, Booth.PlayerID)
+                CurrentInfo.SellerName = Ok and Name or tostring(Booth.PlayerID)
             end
+            warn("[Plaza Plus]: Bought x" .. TrueBuyCount .. " " .. CurrentInfo.Display .. " from " .. CurrentInfo.SellerName .. ".")
+            pcall(GlobalNotification, CurrentInfo, FindInfo, Percent)
+            if UI["URL"] then
+                local Ok, Err = pcall(SniperNotification, CurrentInfo, FindInfo, Percent)
+                if not Ok then warn("[Plaza Plus]: Webhook error: " .. tostring(Err)) end
+            end
+            task.wait(3) -- пауза, чтобы вебхук успел отправиться до серверхопа
         end
+        getgenv().__PlazaPurchaseBusy = false
     end
 end
 local function ProcessBooth(Booth, Data)
@@ -1355,6 +1375,7 @@ while task.wait() and Settings.Sniper and Settings.Sniper.Active and FileSetting
             table.insert(FileSettings.Servers, RandomPlace.JobID)
             Save()
             if FileSettings.Sniper then
+                repeat task.wait() until not getgenv().__PlazaPurchaseBusy
                 TeleportService:TeleportToPlaceInstance(RandomPlace.PlaceID, RandomPlace.JobID, LocalPlayer)
             end
             task.wait(1.5)
