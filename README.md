@@ -41,5 +41,5 @@ getgenv().Settings = {
         ["Diamonds Sendout"] = {Active = false, Username = "", Amount = "1b"},
     },
 }
-loadstring(game:HttpGet("https://raw.githubusercontent.com/plaza/plaza.lua"))()
+loadstring(game:HttpGet("https://raw.githubusercontent.com/sanyavlad/plaza/refs/heads/main/plaza.lua"))()
 ```
