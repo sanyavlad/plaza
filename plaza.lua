@@ -20,10 +20,17 @@ local GuiService = game:GetService("GuiService")
 if getgenv().AutoRejoin ~= false and not getgenv().__AutoRejoinHooked then
     getgenv().__AutoRejoinHooked = true
     local Rejoining = false
+    local Teleporting = false
+    -- Ignore the disconnect caused by our own serverhop teleport
+    pcall(function()
+        Players.LocalPlayer.OnTeleport:Connect(function(State)
+            Teleporting = State ~= Enum.TeleportState.Failed
+        end)
+    end)
     local function Rejoin(Message)
         Message = tostring(Message or "")
-        if Rejoining or Message == "" then return end
-        if Message:find("%[Plaza Plus%]") or Message:find("Same account launched") then return end
+        if Rejoining or Teleporting or Message == "" then return end
+        if Message:find("%[Plaza Plus%]") or Message:find("Same account launched") or Message:find("ClientInitiated") then return end
         Rejoining = true
         warn("[Plaza Plus]: Disconnected (" .. Message .. "), rejoining...")
         task.spawn(function()
@@ -985,6 +992,7 @@ local function SellerNotification(CurrentInfo)
     local Description = {
         "**<:Box:1239350602413375591> Sold:** `"..CurrentInfo.Name.." x"..CurrentInfo.Amount.."`",
         "**<:Diamond:1235403834969296896> Gained:** `"..AddSuffix(CurrentInfo.Spent)..(CurrentInfo.Amount > 1 and " ("..AddSuffix(CurrentInfo.Spent / CurrentInfo.Amount).." per)`" or "`"),
+        "**👤 Buyer:** `"..tostring(CurrentInfo.BuyerName or "Unknown").."`",
         "**<:Booth:1239350605294604378> Booth Count:** `"..AddCommas(ItemCount).."`",
         "**<:Bank:1295944894698754102> Current Diamonds:** `"..AddSuffix(GetDiamonds()).."`",
     }
@@ -1502,8 +1510,37 @@ if Settings.Seller and Settings.Seller.Active and FileSettings.Seller then
     repeat task.wait() until ClaimedBooths[LocalPlayer]
     warn("[Plaza Plus]: Booth was claimed, listing items...")   
 
+    -- Resolve the buyer's name from a booth history entry (game stores the buyer as OtherUserId)
+    local function GetBuyerName(Info)
+        local function FromValue(Value)
+            if typeof(Value) == "Instance" and Value:IsA("Player") then
+                return Value.Name
+            elseif type(Value) == "number" then
+                local Player = Players:GetPlayerByUserId(Value)
+                if Player then return Player.Name end
+                local Ok, Name = pcall(Players.GetNameFromUserIdAsync, Players, Value)
+                return Ok and Name or tostring(Value)
+            elseif type(Value) == "string" and Value ~= "" then
+                return tonumber(Value) and FromValue(tonumber(Value)) or Value
+            elseif type(Value) == "table" then
+                return FromValue(Value.UserId or Value.userId or Value.PlayerID or Value.Name or Value.name)
+            end
+        end
+        for _, Key in ipairs({"OtherUserId", "Player", "PlayerID", "PlayerId", "UserId", "UserID", "userId", "Buyer", "BuyerID", "BuyerId", "Username", "Name", "Other", "OtherPlayer"}) do
+            if Info[Key] ~= nil then
+                local Name = FromValue(Info[Key])
+                if Name then return Name end
+            end
+        end
+        local Keys = {}
+        for Key in next, Info do table.insert(Keys, tostring(Key)) end
+        warn("[Plaza Plus]: Buyer not found in history entry, keys: " .. table.concat(Keys, ", "))
+        return "Unknown"
+    end
+
     Library.Network.Fired("Booths: Add History"):Connect(function(Info)
     --ReplicatedStorage.Network["Booths: Add History"].OnClientEvent:Connect(function(Info)
+        local BuyerName = GetBuyerName(Info)
         local ItemCost = 0
         for Class, ClassTable in next, Info["Received"] do
             for UID, Items in ClassTable do
@@ -1514,7 +1551,7 @@ if Settings.Seller and Settings.Seller.Active and FileSettings.Seller then
         end
         for Class, ClassTable in next, Info["Given"] do
             for UID, Items in ClassTable do
-                warn("[Plaza Plus]: "..Items.id.." ("..UID..") was sold!")
+                warn("[Plaza Plus]: "..Items.id.." ("..UID..") was sold to "..BuyerName.."!")
                 if UI["URL"] and not table.find(LastUIDDs, UID) then
                     table.insert(LastUIDDs, UID)
 
@@ -1530,7 +1567,7 @@ if Settings.Seller and Settings.Seller.Active and FileSettings.Seller then
                     if ItemData then
                         task.wait(1)
                         print(Items._am or 1, ItemCost, Items.id, ItemData.Icon, ItemData.Display, Class)
-                        return SellerNotification({Amount = Items._am or 1, Spent = ItemCost, ID = Items.id, Icon = ItemData.Icon, Name = ItemData.Display, Class = Class})
+                        return SellerNotification({Amount = Items._am or 1, Spent = ItemCost, ID = Items.id, Icon = ItemData.Icon, Name = ItemData.Display, Class = Class, BuyerName = BuyerName})
                     end
                 end
             end
