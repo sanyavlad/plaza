@@ -469,10 +469,18 @@ local function GrabIDs(PlaceId)
         Cursor = nil
     end
     if Site.data then
+        local Candidates = {}
         for _,Server in next, Site.data do
             if Server.maxPlayers > Server.playing and Server.id ~= game.JobId and Server.playing >= (FileSettings.Sniper and 5 or 15) then
-                table.insert(IDs, {PlaceID = PlaceId or game.PlaceId, JobID = Server.id})
+                table.insert(Candidates, Server)
             end
+        end
+        if not FileSettings.Sniper then
+            table.sort(Candidates, function(A, B) return A.playing > B.playing end)
+            for i = #Candidates, 16, -1 do table.remove(Candidates, i) end
+        end
+        for _, Server in ipairs(Candidates) do
+            table.insert(IDs, {PlaceID = PlaceId or game.PlaceId, JobID = Server.id})
         end
     elseif Site.errors and Site.errors[1] and Site.errors[1].message == "Too many requests" then
         warn("[Plaza Plus]: Roblox is rate-limiting you... waiting 15 seconds.")
