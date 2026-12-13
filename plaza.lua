@@ -541,12 +541,13 @@ end)
 
 
 local function ValidateItem(BoothItem, WantedItem)
+    -- All Huges / All Titanics: pets only (cards of huges/titanics also report IsHuge/IsTitanic)
     if WantedItem.ID:find("All Huges") then
-        if not BoothItem.IsHuge then
+        if not BoothItem.IsHuge or BoothItem.Class ~= "Pet" then
             return false
         end
     elseif WantedItem.ID:find("All Titanics") then
-        if not BoothItem.IsTitanic then
+        if not BoothItem.IsTitanic or BoothItem.Class ~= "Pet" then
             return false
         end
     elseif WantedItem.ID:find("All Exclusives") then
