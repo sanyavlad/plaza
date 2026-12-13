@@ -1057,6 +1057,7 @@ local function SellerNotification(CurrentInfo)
 end
 
 local TempRAP = {}
+local FoundLogged = {}
 local function ProcessItem(CurrentInfo, Data, Booth)
     FindInfo = Data.FindInfo
     Percent = nil
@@ -1122,7 +1123,12 @@ local function ProcessItem(CurrentInfo, Data, Booth)
     }
     if CurrentInfo.Value then table.insert(LogParts, "Value: " .. AddSuffix(CurrentInfo.Value)) end
     if Result then table.insert(LogParts, "Trend: " .. tostring(Result)) end
-    print("[Plaza Plus]: Found: " .. CurrentInfo.Display .. " @ " .. TempPercent .. " | " .. table.concat(LogParts, " | "))
+    -- booths are rescanned every second, so log each listing (and price) only once
+    local LogKey = tostring(CurrentInfo.UID) .. ":" .. tostring(CurrentInfo.Cost)
+    if not FoundLogged[LogKey] then
+        FoundLogged[LogKey] = true
+        print("[Plaza Plus]: Found: " .. CurrentInfo.Display .. " @ " .. TempPercent .. " | " .. table.concat(LogParts, " | "))
+    end
 
     local PriceData = {
         IsPercentage = type(Data.Price) == "string" and Data.Price:find("%%"),
@@ -1396,7 +1402,11 @@ while task.wait() and Settings.Sniper and Settings.Sniper.Active and FileSetting
         end
     end
     if UI["Switch Servers"] then
-        repeat task.wait() until (os.time() - StartingTime) >= UI["Teleport Delay"]
+        -- keep rescanning booths until it's time to hop: booths load in gradually after joining
+        if (os.time() - StartingTime) < UI["Teleport Delay"] then
+            task.wait(1)
+            continue
+        end
         if #Servers >= 1 then
             local RandomPlace = Servers[math.random(1, #Servers)]
             if not FileSettings.Servers then
